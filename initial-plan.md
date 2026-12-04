@@ -82,7 +82,7 @@ CS329Z's internal pedagogy matches this plan: build RAG, tool use and agent loop
 ### Unit 1.1 — Transformer architecture
 
 **▶ CORE**
-1. **Raschka Ch 3** — attention from scratch (~5h). *You are here.*
+1. **Raschka Ch 3** — attention from scratch (~5h).
 2. **Raschka Ch 4** — the full GPT: LayerNorm, GELU, residuals, the block (~4h)
 3. **Your own implementation**, blank file, from memory (~6h across two passes)
 
