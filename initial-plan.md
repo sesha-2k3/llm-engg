@@ -1,427 +1,740 @@
 # LLM Engineering: A Self-Paced Phase Plan
 
-Built from the course syllabus, restructured so progress is gated by **what you can do**, not by what week it is.
+Progress is gated by **what you can do**, not by what week it is.
 
-**Hardware this plan assumes:** MacBook Pro M4, 16GB unified memory, plus Kaggle's free GPU tier. No local NVIDIA GPU. See [Your Hardware Setup](#your-hardware-setup) — it's load-bearing, read it before Phase 0.
+**Hardware:** MacBook Pro M4, 16GB unified (120 GB/s) · Kaggle free tier (T4 ×2 / P100) · ~2 rented sessions total.
 
 ---
 
-## How this works
+## How to read this plan
 
-Seven phases, plus two tracks that run continuously underneath them.
+Every unit below sorts its resources into four tiers. **This is the most important thing in the document** — a reading list is a menu, not a to-do list.
 
-Each phase has an **exit gate**: a concrete thing you must be able to build or explain before moving on. The gate is the whole point. A week can pass whether or not you learned anything; a gate can't.
+| Tier | Meaning |
+|---|---|
+| **▶ CORE** | Do this. In this order. Non-negotiable. |
+| **↻ REFRAME** | One alternative explanation of the *same* content. Worth it because a second angle makes it stick — but only one. |
+| **📖 LOOKUP** | Open when stuck on a specific thing. Never read cover-to-cover. |
+| **⏭ LATER** | Real value, wrong time. Usually makes more sense after you can already build the thing. |
 
-**Rules for yourself:**
-- You may not start a phase until the previous gate is cleared. No exceptions for phases 1–4.
-- Effort ranges below assume ~10 hrs/week, but ignore them — they're for budgeting, not pacing. Some people clear Phase 2 in ten days, some in six weeks. Both are fine.
-- If you stall for more than two sessions on one concept, ship a broken version, write down exactly what confuses you, and move on. Come back after the next phase. Understanding often arrives sideways.
+Each unit also ends with a **self-test**. When you can answer those questions, the unit is done — regardless of what you did or didn't read. The questions are the spec; the resources are just one way to meet it.
 
-**The four-step loop, every single unit:**
-1. **Theory** — one lecture or chapter, once, at 1.5x, no notes.
-2. **Reimplement** — write it from scratch, badly, without looking. Then look, then fix.
-3. **Measure** — every claim in this field is a performance claim. Tokens/sec, VRAM, perplexity, accuracy. Numbers or it didn't happen.
-4. **Write** — a short README explaining it to someone one phase behind you.
+**The ratio that matters:** across every phase, consumption should be roughly 40% of your hours and building should be 60%. If you're reading more than that, you're procrastinating productively.
 
-**The one sentence tying the whole syllabus together:**
+### The four-step loop, every unit
+1. **Theory** — the CORE resource, once, at 1.5x, no notes.
+2. **Reimplement** — blank file, from memory, badly. Then look, then fix.
+3. **Measure** — tokens/sec, GB, accuracy. Numbers or it didn't happen.
+4. **Write** — a README explaining it to someone one phase behind you.
+
+### The one sentence holding the whole thing together
 > A transformer is a stack of matrix multiplies. Training is bandwidth-bound at scale, inference is memory-bound at small batch. Almost everything downstream is a trick to move fewer bytes.
 
 ---
 
-## Your Hardware Setup
+## Two courses, used differently
 
-There is **no CUDA on Apple Silicon**. Not "difficult" — no path at all. No NVIDIA driver on modern macOS, no CUDA for ARM Macs, no Metal backend for Triton. Don't spend a weekend on it.
-
-This matters less than it sounds. The work splits cleanly, and the M4 is genuinely good at one half.
-
-| Do locally on the M4 | Needs an NVIDIA GPU (Kaggle) |
-|---|---|
-| Roofline reasoning, arithmetic intensity, bandwidth math | CUDA and Triton kernel writing |
-| Reading — PMPP, CS336, GPU MODE, all papers | Multi-GPU: DDP, FSDP, NCCL, tensor parallel |
-| Quantization experiments (llama.cpp is native here) | Any training run of consequence |
-| LoRA fine-tuning of small models via MLX | vLLM / TensorRT-LLM serving |
-| Edge deployment — all of Phase 6 Branch B | Anything needing >12GB of accelerator memory |
-| Debugging every training script before it costs quota | |
-
-**Your M4's numbers, which you will use constantly:** 120 GB/s memory bandwidth, 16GB unified. macOS reserves memory conservatively — you get ~10.6GB for GPU by default. Raise it with:
-
-```bash
-sudo sysctl iogpu.wired_limit_mb=12288
-```
-
-Realistic local model sizes: 8B at 4-bit is comfortable, 14B at 4-bit works with other apps closed, 32B is out.
-
-### Kaggle free tier — your GPU
-
-- **~30 GPU-hours per week**, resets weekly. This is a lot; the entire plan's GPU-dependent work is maybe 60–80 hours.
-- **1× P100 (16GB, ~732 GB/s, no tensor cores)** or **2× T4 (16GB each, ~320 GB/s, FP16 tensor cores)**. Pick deliberately — don't accept the default.
-- Sessions run up to 12 hours. 20GB persistent storage.
-- **Phone-verify your account first** — GPU access is gated behind it.
-- Put a GitHub personal access token in **Kaggle Secrets** so notebooks can push results without re-pasting credentials.
-
-**Writing CUDA in a Kaggle notebook** — `nvcc` is in the image:
-
-```python
-!pip install nvcc4jupyter
-%load_ext nvcc4jupyter
-# then use %%cuda at the top of a cell
-```
-
-Or manually: `%%writefile kernel.cu`, then `!nvcc -arch=sm_75 -o kernel kernel.cu && ./kernel`. Use `sm_75` for T4, `sm_60` for P100. Triton works on T4 as well.
-
-### What Kaggle cannot do
-
-Know these before you lose a day to them:
-
-- **FlashAttention 2 will not run.** Requires Ampere or newer (sm_80+); T4 is sm_75. Read the paper, study the tiling, but you can't run the official kernels. → rent once.
-- **No bf16 on Turing or Pascal.** Use fp16 and expect occasional loss instability. Many modern recipes assume bf16 and will need edits. Annoying, but you'll learn exactly why bf16 exists.
-- **Nsight Compute profiling is blocked** — `ncu` needs elevated GPU counter permissions hosted notebooks don't grant. Use `torch.profiler`, CUDA events, and `torch.cuda.max_memory_allocated()` instead. For real kernel profiling you need root → rent.
-- **No FP8, no Hopper features.** Skip; read about them.
-- **vLLM/TensorRT-LLM benchmarks run but aren't representative** of modern serving hardware. Fine for mechanics; don't publish the numbers as meaningful.
-
-### Renting, for the few gaps
-
-Total rented time across the entire plan: roughly **two 6-hour sessions**, ≈₹800.
-
-- **Vast.ai / RunPod** spot — a 4090 or L4 at ₹30–60/hr, with root, so Nsight works. Use for the FlashAttention 2 session and the Nsight session.
-- **Modal** — best fit for a Mac user: write Python locally, decorate a function, it executes on a cloud GPU. No SSH, no environment drift. Has monthly free credits.
-- **Colab** free tier as overflow when Kaggle quota runs out.
-
-**Do not buy hardware for this.** Rent by the hour, and only for what's listed above.
-
-### Quota discipline
-
-The default failure mode is burning 30 hours on nothing.
-
-- **Debug on the Mac first.** Run every training loop on CPU with a 2-layer model and batch size 2 until one step completes cleanly. *Then* go to Kaggle. This alone saves half your quota.
-- **Use "Save Version → Run All"** for long jobs — it runs in the background and stops cleanly instead of you paying to watch a notebook.
-- **Kill idle sessions manually.** Idle burns quota.
-- **Checkpoint to `/kaggle/working` and push to GitHub or a Kaggle Dataset every epoch.** Session state does not survive.
-
----
-
-## The two continuous tracks
-
-These don't have phases. They start early and never stop.
-
-### Track A — Evaluation
-The original syllabus puts evaluation near the end. **Don't wait.** Start building eval habits from Phase 3 onward. Every deliverable from Phase 3 on must answer "did it get better, and how do I know?"
-
-Formal study (harnesses, LLM-as-judge, observability) lands in Phase 5, but the habit starts the moment you have two versions of anything to compare.
-
-- **AI Engineering** (Chip Huyen) Ch. 3–4 — the best treatment anywhere. Read it early even if you don't follow all of it yet.
-- EleutherAI [`lm-evaluation-harness`](https://github.com/EleutherAI/lm-evaluation-harness/), [Hamel Husain's writing on evals.](https://hamel.dev/blog/posts/evals-faq/)
-- Build your own tiny harness in Phase 3 and reuse it in every later phase.
-
-Evals are the actual moat. Anyone can call an API. The person who knows whether the output got better is the engineer.
-
-### Track B — Papers & Writing
-~2 papers per week regardless of phase. Three-pass method: skim structure → read figures and results → read methods only if you'll implement it. Papers are Mac work; no GPU needed.
-
-One public write-up per phase. Blog, dev.to, or long-form README.
-
-**The canon (~30 papers, the whole plan):**
-
-| Cluster | Papers |
-|---|---|
-| Foundations | Attention Is All You Need · GPT-2 · GPT-3 · Chinchilla · LLaMA 3 · Switch Transformer · Mixtral · DeepSeek-V3 |
-| Systems | FlashAttention 2 · PagedAttention (vLLM) · GQA · Megatron-LM · ZeRO · Speculative Decoding |
-| Compression | LLM.int8() · GPTQ · AWQ · QLoRA · SmoothQuant |
-| Training & alignment | LoRA · InstructGPT · DPO · DeepSeek-R1 (GRPO) · LIMA |
-| Applications | RAG · ReAct · Chain-of-Thought · Self-Consistency · Toolformer · CLIP · LLaVA |
-| Frontier | Mamba-2 · Jamba |
-
----
-
-## Core library
-
-Five books. You don't need twenty.
-
-| Book | Author | Phase |
+| | Covers | Use as |
 |---|---|---|
-| **Build a Large Language Model (From Scratch)** | Sebastian Raschka | 1, 4 |
-| **Hands-On Large Language Models** | Alammar & Grootendorst | 1, 5 |
-| **AI Engineering** | Chip Huyen | 4, 5 — and Track A |
-| **Programming Massively Parallel Processors, 4th ed.** (Ch. 1–6 only) | Hwu, Kirk, El Hajj | 2 |
-| **LLM Engineer's Handbook** | Iusztin & Labonne | 4, 5 |
+| **Stanford CS336** — Language Modeling from Scratch | Phases 1–3 | Lecture spine for foundations and hardware. Free on YouTube. |
+| **Stanford CS329Z** — Engineering AI Agents (Fall 2026) | Phase 5, plus data work in Phase 4 and safety in Phase 6 | **The spine for Phase 5.** Slides, videos, and both homework repos are public. |
 
-**Free, treat as required:**
-- **Speech and Language Processing, 3rd ed.** — Jurafsky & Martin (free draft)
-- **The Ultra-Scale Playbook** — Hugging Face. Best free text on multi-GPU/multi-node parallelism.
-- **How to Scale Your Model** — Google DeepMind. Roofline thinking, arithmetic intensity.
-- **RLHF Book** — Nathan Lambert (free online)
+CS329Z's internal pedagogy matches this plan: build RAG, tool use and agent loops from scratch first, *then* learn how DSPy abstracts them. Its lectures are mapped into specific units below.
 
-**Anchor courses:**
-- **Stanford CS336 — Language Modeling from Scratch** (Spring 2026 lectures free on YouTube, assignments public). Covers Phases 1–3 almost exactly.
-- **Karpathy — Neural Networks: Zero to Hero** + nanoGPT + nanochat. Non-negotiable for Phase 1.
-- **MIT 6.5940 — TinyML and Efficient Deep Learning Computing** (Song Han). Owns Phase 3 and the edge work in Phase 6.
-- **GPU MODE** lecture series + Discord. Phase 2 — and their notebooks are built for hosted environments like Kaggle/Colab, which suits you exactly.
-- **Umar Jamil (YouTube)** — from-scratch LLaMA, LoRA, DPO, Flash Attention, quantization.
-
-Blogs: Sebastian Raschka (*Ahead of AI*), Lilian Weng, Jay Alammar, HF blog, vLLM blog, Simon Willison.
+**Do not start CS329Z before Phase 4 clears.** Agents are more exciting than attention shapes, and that course is good enough to pull you off the foundations. That's the exact failure mode Phase 2 exists to prevent.
 
 ---
 
-# PHASE 0 — Ground Floor
-*Effort: 1–2 sessions. Do it today.*
+## Books: what each is actually for
 
-Get the scaffolding up before you learn anything, so there's never friction between understanding something and recording it.
+| Book | Role | Read how much |
+|---|---|---|
+| **Raschka — Build an LLM (From Scratch)** | Phase 1 spine | Ch 1–4 cover to cover. Ch 6–7 in Phase 4. |
+| **Chip Huyen — AI Engineering** | Phases 4–5 + eval track | Ch 3–4 (eval), Ch 6 (RAG), Ch 7 (fine-tune decision). Not the whole book. |
+| **PMPP, 4th ed.** | Phase 2 | Ch 1–4 required, 5–6 skim. Stop there. |
+| **Alammar — Hands-On LLMs** | Visual backup | Lookup only. Don't read linearly. |
+| **LLM Engineer's Handbook** | Pipeline view | Optional. Skip if short on time. |
 
-- Create the repo, write the root README with an empty gate table, commit it.
-- Phone-verify Kaggle. Add a GitHub PAT to Kaggle Secrets.
-- Local: install `uv` or conda, PyTorch with MPS, MLX (`pip install mlx mlx-lm`), and llama.cpp. Confirm `mlx_lm.generate` runs an 8B model at 4-bit.
-- Raise the Metal wired-memory limit (see Hardware Setup).
-- Set up `notes/` and `benchmarks/` folders.
+**Free, genuinely required:** The Ultra-Scale Playbook (HF) · How to Scale Your Model (DeepMind) · Kipply's Transformer Inference Arithmetic · RLHF Book (Lambert).
 
-### 🚪 Exit gate
-**Two things, both from muscle memory in under five minutes each:**
-1. Open a Kaggle notebook, attach a GPU, run `nvidia-smi`, and `git push` a result back to your repo.
-2. Run a quantized 8B model locally on the Mac and print tokens/sec.
+---
+
+# PHASE 0 — Ground Floor ✅
+*1–2 sessions*
+
+- Repo scaffolded, gate table in README, `HARDWARE.md` and `LEARNINGS.md` live.
+- Kaggle phone-verified, GitHub PAT in Kaggle Secrets, push-from-notebook working.
+- Local: `uv`, PyTorch (MPS), MLX + mlx-lm, llama.cpp.
+- `sudo sysctl iogpu.wired_limit_mb=12288`
+
+### 🚪 Gate
+1. Kaggle notebook → GPU attached → `nvidia-smi` → `git push`, in under 5 minutes.
+2. Quantized 8B running locally, tokens/sec printed.
 
 ---
 
 # PHASE 1 — Foundations
 ### *You understand what the model actually is*
-*Effort: 3–6 weeks · Syllabus themes: LLM Foundations I & II*
-*Compute: one T4 is fully sufficient. Much of this is Mac work.*
+*Effort: 3–6 weeks · ~18h consumption, ~20h building*
 
-The goal is not "I've seen a transformer diagram." It's that the architecture holds no mystery for you.
+---
 
 ### Unit 1.1 — Transformer architecture
-*Attention Is All You Need* · GPT-1 & GPT-2 papers · Alammar's "Illustrated Transformer" · Karpathy "Let's build GPT" · Raschka Ch. 1–4 · read nanoGPT's `model.py` line by line.
 
-### Unit 1.2 — Tokenization & pretraining objectives
-Karpathy "Let's build the GPT Tokenizer" · CS336 Lecture 1 · HF Tokenizers docs · BPE, SentencePiece, tiktoken.
+**▶ CORE**
+1. **Raschka Ch 3** — attention from scratch (~5h). *You are here.*
+2. **Raschka Ch 4** — the full GPT: LayerNorm, GELU, residuals, the block (~4h)
+3. **Your own implementation**, blank file, from memory (~6h across two passes)
 
-> Don't skip tokenization because it looks boring. Half of all weird LLM behaviour — arithmetic failures, non-English degradation, injection edge cases — traces back to the tokenizer. Especially relevant for Indic scripts, where token efficiency is brutal.
+**↻ REFRAME**
+- **Karpathy, "Let's build GPT"** (2h) — watch *after* finishing Ch 3, in one sitting, without coding along. Raschka presents attention; Karpathy derives it from "average the previous tokens." That reframing is what turns a memorized formula into something you could have invented.
+
+**📖 LOOKUP**
+- Alammar's "Illustrated Transformer" — when a shape confuses you. Caution: it explains the *encoder-decoder* architecture, not GPT.
+- **nanoGPT `model.py`** — read it after Ch 4 as a *diff against your own code*, not as a tutorial. Why fused QKV instead of three projections? Why tied embeddings? Each difference has a real answer.
+
+**⏭ LATER**
+- GPT-2 paper, then GPT-1 (30 min each, skim for the argument not the architecture)
+- *Attention Is All You Need* — **read last, as history.** It describes an encoder-decoder translation model with post-LN and sinusoidal positions. You will never build it. Reading it to learn transformers will actively confuse you.
+
+**✅ Self-test — eight questions**
+1. Why divide by √d_head? What breaks without it?
+2. Why does the causal mask use −∞ rather than 0?
+3. Where does the KV cache live in this diagram, and why K and V but not Q?
+4. Why pre-LN instead of post-LN? What happened to deep post-LN models?
+5. Why is `d_ff` typically 4× `d_model`?
+6. What breaks if you remove positional encodings entirely?
+7. Why are residuals essential rather than nice-to-have?
+8. In GQA, which of Q/K/V gets fewer heads, and why can't you do the same to the others?
+
+Plus: write every tensor shape of a forward pass on paper, from memory, for batch=2, seq=6, d_model=8, heads=2.
+
+---
+
+### Unit 1.2 — Tokenization
+
+**▶ CORE**
+1. **Karpathy, "Let's build the GPT Tokenizer"** (2h)
+2. **Write your own BPE tokenizer** (~4h). Train it on a corpus that includes a non-Latin script.
+
+**📖 LOOKUP**
+- HF Tokenizers docs · `tiktoken` source
+
+**⏭ LATER / SKIP**
+- SentencePiece paper — only if you go multilingual
+- CS336 Lecture 1 — overlaps Karpathy heavily; pick one
+
+> This unit looks boring and is not. You already lost a generation to `<|eot_id|>` not being registered as a stop token. Half of all weird LLM behaviour lives here.
+
+**✅ Self-test**
+- Why do LLMs fail at arithmetic, in tokenizer terms?
+- Why does trailing whitespace in a prompt change output quality?
+- What's the token-per-character ratio for Tamil or Hindi vs English, and what does that cost you in context and in API billing?
+- What is a "glitch token" and why does one exist?
+
+---
 
 ### Unit 1.3 — Mixture of Experts
-Switch Transformer · Mixtral · DeepSeekMoE / DeepSeek-V3 · HF "Mixture of Experts Explained".
+
+**▶ CORE**
+- **HF blog, "Mixture of Experts Explained"** (1h). For this phase, that is genuinely enough.
+
+**📖 LOOKUP**
+- Mixtral paper (skim the architecture table) · Switch Transformer (the load-balancing loss)
+
+**⏭ LATER**
+- DeepSeekMoE / DeepSeek-V3 — revisit in Phase 3 when serving MoE becomes concrete
+
+**Build:** nothing. This is a reading unit at this stage. Instead, run your memory calculator on `--preset mixtral-8x7b` and read the output.
+
+**✅ Self-test**
+- Why is Mixtral 8×7B 46.7B parameters and not 56B?
+- Why does MoE memory scale with *total* params but decode speed with *active* params?
+- Why does that advantage shrink as batch size grows?
+- Why does a load-balancing auxiliary loss exist at all?
+
+---
 
 ### Unit 1.4 — Modern architectures & scaling laws
-Raschka's "Big LLM Architecture Comparison" posts · LLaMA 1/2/3 · Qwen technical reports · Gemma · OLMo (read the *data* section — nobody else publishes it) · Kaplan 2020 · Chinchilla · *Are Emergent Abilities a Mirage?* (read as a corrective).
 
-### Deliverables
-- `01-transformer-from-scratch/` — your own GPT-2 (~124M) in one file, plus your own BPE tokenizer. Train on TinyStories. Report loss curve and samples. **Write and debug it on the Mac with MPS at tiny scale, then run the real training on Kaggle.** That workflow is the one you'll use for the rest of the plan; establish it now.
-- `02-architecture-atlas/` — a table you maintain: for 8–10 open models, log norm placement, positional encoding (RoPE variants), attention type (MHA/GQA/MQA/MLA), FFN activation, dense vs MoE, vocab size, context length. Pure Mac work.
-- One scaling-law experiment: train 4 tiny models at increasing size on fixed data, plot loss vs params log-log. Watching the straight line appear in *your* numbers changes how you read the field. Budget ~4 GPU-hours.
+**▶ CORE**
+1. **Raschka's "Big LLM Architecture Comparison" posts** (2h)
+2. **Chinchilla paper** (1h) — the compute-optimal result
+3. **Build the architecture atlas** — the deliverable below
 
-### 🚪 Exit gate
-**Write a transformer forward pass from memory on a blank page** — shapes included, no reference. Then explain out loud, to nobody, why GQA exists and what it trades away. If you hesitate on either, you're not done.
+**📖 LOOKUP**
+- Individual model tech reports. Better habit: **read the model's `config.json` instead.** Every number you need is in it.
+
+**⏭ LATER / SKIP**
+- Kaplan 2020 — superseded by Chinchilla; read only for history
+- *Are Emergent Abilities a Mirage?* — read as a corrective, after Chinchilla
+
+**✅ Self-test**
+- What's the compute-optimal tokens-per-parameter ratio, and why did Llama 3 train far past it?
+- Given a fixed FLOP budget, how do you split it between model size and data?
+- Name three architectural choices that are near-universal in 2025-era models and say why each won.
+
+---
+
+### Phase 1 Deliverables
+
+| | What | Where |
+|---|---|---|
+| **A** | Your own GPT-2 (~124M) in one file + your own BPE tokenizer. Train on TinyStories. Loss curve + samples. Debug on the Mac with MPS at tiny scale, then train on Kaggle. | `01-transformer-from-scratch/` |
+| **B** | Architecture atlas: 8–10 open models × {norm placement, positional encoding, attention type, FFN activation, dense/MoE, vocab, context}. Pure Mac work. | `02-architecture-atlas/` |
+| **C** | Scaling-law experiment: 4 tiny models, increasing size, fixed data. Plot loss vs params log-log. ~4 GPU-hours. | `02-architecture-atlas/` |
+
+### 🚪 Gate
+**Write a transformer forward pass from memory on a blank page, shapes included.** Then explain aloud why GQA exists and what it trades away.
 
 ---
 
 # PHASE 2 — The Hardware Layer
 ### *You understand what the model runs on*
-*Effort: 3–5 weeks · Syllabus theme: GPU Basics*
-*Compute: ~25–40 Kaggle GPU-hours, plus one rented session for Nsight.*
+*Effort: 3–5 weeks · ~15h consumption, ~25h building · 25–40 Kaggle GPU-hrs + one rented session*
 
-**This is the wall.** It's the hardest, least glamorous, most valuable part of the syllabus, and it's where most self-learners quietly quit and stay at the "I call APIs" level permanently. Everything in Phase 3 is incomprehensible without it and trivial with it.
+**This is the wall.** Hardest, least glamorous, most valuable. It's where most self-learners quit and plateau permanently at "I call APIs."
 
-Do not skip this phase because you lack a local GPU. Roughly half of it is arithmetic you do on paper, and your M4 is a *better* teaching instrument for that half than a rented A100, because its constraints are tight enough to be visible.
+About half of this phase is arithmetic on paper, and your M4 is a *better* instrument for that half than a rented A100 — its constraints are tight enough to be visible.
 
-### Unit 2.1 — GPU architecture *(mostly Mac)*
-PMPP Ch. 1–6 · CS336 "GPUs, TPUs" lecture · Horace He's "Making Deep Learning Go Brrrr From First Principles" · CUDA C++ Programming Guide (skim only).
+---
 
-Optional but valuable bridge: write a few **Metal** kernels locally. The mental model maps almost one-to-one — threadgroups ≈ blocks, SIMD groups ≈ warps, threadgroup memory ≈ shared memory, identical coalescing and occupancy reasoning. MLX exposes custom Metal kernels from Python (`mlx.core.fast.metal_kernel`), so you can do naive matmul → tiled → shared-memory-optimized without leaving a notebook. When you write the CUDA version later you'll be translating syntax, not learning concepts.
+### Unit 2.1 — GPU architecture
 
-### Unit 2.2 — Parallelism *(Kaggle, 2× T4)*
-**Ultra-Scale Playbook** (primary text) · Megatron-LM · ZeRO/DeepSpeed · PyTorch FSDP docs · NCCL collectives. Understand data vs tensor vs pipeline vs expert parallelism well enough to say which you'd reach for and why.
+**▶ CORE**
+1. **Horace He, "Making Deep Learning Go Brrrr From First Principles"** (1h) — read this first; it frames everything else
+2. **PMPP Ch 1–4** (6h) — the GPU execution model
+3. **CS336 "GPUs, TPUs" lecture** (1.5h)
 
-The **T4 × 2** option gives you real DDP, FSDP sharding, NCCL collectives, and toy tensor parallelism, free. Bonus lesson baked in: those two T4s talk over PCIe with **no NVLink**, so communication overhead is visible. Measure scaling efficiency at 1 vs 2 GPUs and you'll understand why interconnect topology gets its own section in every cluster design doc.
+**↻ REFRAME**
+- Write 2–3 **Metal** kernels locally via `mlx.core.fast.metal_kernel` — naive matmul → tiled → shared-memory. Threadgroups ≈ blocks, SIMD groups ≈ warps, threadgroup memory ≈ shared memory. When you write CUDA later you'll be translating syntax, not learning concepts.
 
-### Unit 2.3 — The physical stack *(Mac)*
-H100/H200/B200 specs — specifically memory bandwidth vs FLOPs, and note how that ratio keeps getting worse · NVLink vs PCIe vs InfiniBand · Semianalysis posts on cluster design.
+**📖 LOOKUP**
+- PMPP Ch 5–6 (skim) · CUDA C++ Programming Guide — **never read linearly**, it's an API reference
 
-### Deliverables
+**✅ Self-test**
+- What's the ridge point of a chip, and how do you compute it from its specs?
+- Why does memory coalescing matter, and what does uncoalesced access cost?
+- What is occupancy and when is high occupancy *not* the goal?
+- Why does increasing batch size speed up decode but not prefill?
 
-**A. `03-gpu-fundamentals/roofline-across-three-chips/` — the headline artifact.**
+---
 
-You have free access to three accelerators with sharply different profiles:
+### Unit 2.2 — Parallelism
 
-| | Bandwidth | Tensor cores |
-|---|---|---|
-| M4 (local) | 120 GB/s | No |
-| Kaggle T4 | ~320 GB/s | Yes (FP16) |
-| Kaggle P100 | ~732 GB/s | No |
+**▶ CORE**
+1. **The Ultra-Scale Playbook** — the data / tensor / pipeline parallelism sections (6h). This is the primary text.
+2. **Run DDP and FSDP on Kaggle's 2× T4** — real NCCL collectives, free
 
-The P100 has more than twice the T4's bandwidth but no tensor cores. **Predict first, then measure:** decode throughput should track bandwidth (P100 wins); prefill and matmul-heavy training steps should favour the T4's tensor cores.
+**📖 LOOKUP**
+- ZeRO paper (the three stages) · Megatron-LM (the tensor-split diagrams) · PyTorch FSDP docs
 
-Same model, same code, three chips. This demonstrates memory-bound vs compute-bound more convincingly than any lecture, clears the exit gate outright, and costs nothing. It's also an unusual portfolio piece — nobody benchmarks a P100 against an M4 on purpose.
+**⏭ SKIP**
+- Pipeline parallelism in depth — you will never have hardware where it's the right answer. Know what it is and move on.
 
-**B. The local bandwidth demo.** Load an 8B model at Q4_K_M (~4.7GB) in llama.cpp on the Mac. Predict decode speed before running: 120 ÷ 4.7 ≈ **25 tok/s ceiling**. Measure — you'll see ~18–22. Then go to Q8 (~8.5GB), predict ~14 tok/s, confirm. The model got no smarter and got slower in exact proportion to its size in bytes. Ten minutes, no GPU, whole lesson delivered.
+> Your two T4s talk over PCIe with **no NVLink**. Measure scaling efficiency at 1 vs 2 GPUs and the ~10–20:1 gap between interconnect and HBM bandwidth becomes visceral. That's why every parallelism strategy exists.
 
-**C. A roofline calculator.** Given a model config, batch size, and a chip's specs, predict arithmetic intensity and whether the workload is memory- or compute-bound. Validate against A and B.
+**✅ Self-test**
+- Which parallelism strategy for: a model that doesn't fit on one GPU? a dataset that's too slow? an MoE?
+- Why does ZeRO-3 cost more communication than ZeRO-1?
+- Given your measured 1-vs-2 T4 scaling efficiency, explain the loss.
 
-**D. Three Triton kernels** on Kaggle: vector add, fused softmax, naive matmul. Benchmark against PyTorch and explain the gap.
+---
 
-### 🚪 Exit gate
-**Given an arbitrary model config, batch size, and chip, predict on paper whether the workload is memory-bound or compute-bound — then run it and be right.** Twice, on different chips. Your three-chip setup makes this easy to test honestly.
+### Unit 2.3 — The physical stack
+
+**▶ CORE**
+- One hour. Pull up H100 / H200 / B200 spec sheets and note **memory bandwidth vs FLOPs**, and how that ratio has been getting worse each generation.
+
+**📖 LOOKUP**
+- NVLink vs PCIe vs InfiniBand · Semianalysis posts on cluster design
+
+That's the whole unit. It's reference material, not study material.
+
+---
+
+### Phase 2 Deliverables
+
+| | What |
+|---|---|
+| **A ★** | `roofline-across-three-chips/` — M4 (120 GB/s, no tensor cores) vs T4 (320, FP16 TCs) vs P100 (732, no TCs). **Predict first:** decode tracks bandwidth (P100 wins); prefill favours the T4's tensor cores. Same model, same code. The headline artifact. |
+| **B** | Local bandwidth demo: 8B at Q4_K_M, predict 120 ÷ 4.7 ≈ 25 tok/s, measure ~18–22. Repeat at Q8. Ten minutes, whole lesson. |
+| **C** | Roofline calculator: config + batch + chip → memory- or compute-bound. Validate against A and B. |
+| **D** | Three Triton kernels on Kaggle: vector add, fused softmax, naive matmul. Benchmark vs PyTorch, explain the gap. |
+
+### 🚪 Gate
+**Given an arbitrary config, batch size, and chip, predict on paper whether it's memory- or compute-bound — then run it and be right. Twice, on different chips.**
 
 ---
 
 # PHASE 3 — Inference & Efficiency
 ### *You can make it fast and small*
-*Effort: 4–6 weeks · Syllabus themes: Inference, Efficient Inference & Quantization*
-*Compute: heavily Mac-based. One rented session for FlashAttention 2 and a representative serving benchmark.*
+*Effort: 4–6 weeks · ~18h consumption, ~30h building · mostly Mac*
 
-This is the highest-value phase for employability — serving skills are scarce. It's also, fortunately, the phase your Mac is best suited to: llama.cpp and GGUF were essentially born on Apple Silicon.
+Highest-value phase for employability, and the one your Mac suits best — llama.cpp and GGUF were essentially born on Apple Silicon.
+
+---
 
 ### Unit 3.1 — Sampling & generation
-Temperature, top-k, top-p, min-p, beam search · HF `generate` source · *The Curious Case of Neural Text Degeneration*.
 
-### Unit 3.2 — Inference math
-**Kipply's "Transformer Inference Arithmetic"** (essential — read it three times) · *How to Scale Your Model* · prefill vs decode · TTFT vs ITL vs throughput · continuous batching.
+**▶ CORE**
+- Implement temperature, top-k, top-p and min-p yourself on your Phase 1 model (~2h). Reading about sampling teaches you less than one afternoon of implementing it.
 
-> The key mental model: during decode you re-read the *entire* model's weights from HBM to produce **one** token. That's why batching gives near-free throughput and why quantization is such a large win. You already proved this on your own hardware in Phase 2.
+**📖 LOOKUP**
+- HF `generate` source · *The Curious Case of Neural Text Degeneration* (the nucleus sampling paper)
+
+**✅ Self-test**
+- What does top-p do that top-k can't, and vice versa?
+- Why is beam search wrong for open-ended generation but right for translation?
+- Why did your Llama run write both sides of a conversation? (You know this one.)
+
+---
+
+### Unit 3.2 — Inference math ★
+
+**▶ CORE**
+- **Kipply, "Transformer Inference Arithmetic"** — read it three times (3h). This is the single most important document in Phase 3.
+- **How to Scale Your Model** (DeepMind) — the roofline and arithmetic-intensity chapters
+
+**✅ Self-test**
+- Compute TTFT and inter-token latency for a given model, prompt length, and chip.
+- Why is prefill compute-bound and decode memory-bound?
+- At what batch size does decode stop being memory-bound?
+- Why is prefill throughput meaningless below ~512 prompt tokens? (You measured this.)
+
+---
 
 ### Unit 3.3 — Efficient attention & KV caching
-FlashAttention 1/2/3 · PagedAttention (vLLM paper) · GQA & MQA · Multi-head Latent Attention (DeepSeek-V2) · sliding window (Mistral).
 
-**Note:** FlashAttention 2 needs sm_80+, so neither your Mac nor Kaggle can run it. Study the tiling and IO-awareness argument from the paper, implement a simple tiled attention yourself, then rent one session to run and profile the real thing.
+**▶ CORE**
+1. **FlashAttention 2** — read the figures and the IO-complexity argument, not every kernel detail (2h)
+2. **PagedAttention / vLLM paper** (1h)
+3. **Implement KV caching yourself**, then simple tiled attention (~6h)
 
-### Unit 3.4 — Quantization *(Mac-native)*
-MIT 6.5940 quantization lectures (best resource available) · LLM.int8() · GPTQ · AWQ · SmoothQuant · QLoRA's NF4 · FP8/FP4 · llama.cpp GGUF quant types.
+**📖 LOOKUP**
+- GQA & MQA papers · Multi-head Latent Attention (DeepSeek-V2) · sliding window (Mistral)
+
+**Hardware note:** FlashAttention 2 needs sm_80+. Neither your Mac nor Kaggle can run it. Study it, implement a tiled version, then rent one session to profile the real thing.
+
+**✅ Self-test**
+- Why is FlashAttention faster without changing the math?
+- What does PagedAttention solve that naive KV allocation doesn't?
+- Compute KV cache size for a config at 8k, 32k, 128k context. When does it exceed the weights?
+
+---
+
+### Unit 3.4 — Quantization
+
+**▶ CORE**
+1. **MIT 6.5940 quantization lectures** (3h) — best resource that exists
+2. **llama.cpp GGUF quant-type documentation** (30 min) — then quantize things yourself
+
+**📖 LOOKUP**
+- GPTQ, AWQ, SmoothQuant, LLM.int8() — read the *method* sections only, skip the experiments
+- QLoRA's NF4 — revisit properly in Phase 4
+
+**✅ Self-test**
+- Why isn't 4-bit quantization 0.5 bytes per parameter? Derive the real bits-per-weight for group size 64 with fp16 scale and bias.
+- What are outlier features and why do they break naive INT8?
+- Why does Q4_K_M keep some tensors at higher precision?
+- Why quantize weights but keep activations in fp16?
+
+---
 
 ### Unit 3.5 — Serving engines
-vLLM docs + paper · SGLang (RadixAttention) · TensorRT-LLM · llama.cpp · Ollama · speculative decoding (Leviathan et al.) · Medusa · tensor parallelism for serving.
 
-vLLM on macOS is CPU-backend only and not representative. Run the mechanics on Kaggle to learn the API and continuous batching behaviour; run the *publishable* benchmark on a rented L4 or 4090.
+**▶ CORE**
+- **vLLM docs** + actually run it on Kaggle (3h). Learn continuous batching by watching it work.
 
-### Deliverables
-- `04-inference-internals/` — implement KV caching yourself on your Phase 1 GPT-2. Measure tokens/sec with and without. Then write a naive continuous batcher. The gap between yours and vLLM's is the lesson. Runs fine on the Mac.
-- `05-quantization-lab/` — **the single most portfolio-valuable artifact in the plan, and it's fully local.** Take one 8B model. Produce FP16, INT8, AWQ-4bit, and GGUF Q4_K_M. For each: memory, tokens/sec, and score on a small eval set. One chart, four points, real conclusions. Extend it by re-running the same four variants on T4 and P100 — now it's a quantization × hardware matrix, which almost nobody publishes.
-- Serving comparison: llama.cpp on Mac vs vLLM on Kaggle vs SGLang on a rented GPU. Report p50/p99 under load, not averages, and label the hardware on every number.
-- **Track A starts here:** build the reusable eval harness you'll plug into every later phase.
+**📖 LOOKUP**
+- SGLang (RadixAttention) · TensorRT-LLM · Ollama · speculative decoding (Leviathan et al.) · Medusa
 
-### 🚪 Exit gate
-**Take a model that "doesn't fit" on your 16GB Mac, get it serving locally, and produce a defensible chart of the quality-vs-speed-vs-memory tradeoff you made.** If someone asks "why AWQ over GPTQ here?" you have an answer grounded in your own numbers.
+**✅ Self-test**
+- What does continuous batching change versus static batching?
+- Why does speculative decoding work, and when does it lose?
+- What's the throughput/latency tradeoff knob in a serving system, and who should choose it?
+
+---
+
+### Phase 3 Deliverables
+
+| | What |
+|---|---|
+| **A** | `04-inference-internals/` — your own KV cache + naive continuous batcher. Measure the gap vs vLLM. Runs on the Mac. |
+| **B ★** | `05-quantization-lab/` — one 8B model × {FP16, INT8, AWQ-4bit, Q4_K_M} × {M4, T4, P100}. Memory, tok/s, eval score. **A quantization × hardware matrix that almost nobody publishes.** |
+| **C** | Serving comparison: llama.cpp (Mac) vs vLLM (Kaggle) vs SGLang (rented). p50/p99 under load, hardware labelled on every number. |
+| **D** | **Track A begins:** your reusable eval harness. Every later phase plugs into it. |
+
+### 🚪 Gate
+**Take a model that "doesn't fit" on your 16GB Mac, serve it locally, and defend a quality-vs-speed-vs-memory chart.** "Why AWQ over GPTQ here?" must have an answer grounded in your own numbers.
 
 ---
 
 # PHASE 4 — Training & Adaptation
 ### *You can change what the model does*
-*Effort: 4–7 weeks · Syllabus theme: Fine-Tuning Fundamentals*
-*Compute: QLoRA on an 8B model fits one T4 with Unsloth. Kaggle is sufficient throughout.*
+*Effort: 4–7 weeks · ~20h consumption, ~40h building · Kaggle sufficient throughout*
 
-**Workflow for this phase:** build and debug the whole pipeline locally with MLX-LM, which supports LoRA fine-tuning of 7–8B models on your M4 — slow but real. Once one step runs clean, do the actual training run on Kaggle with Unsloth. Never debug on rented or quota'd compute.
+**Workflow:** build and debug the pipeline locally with MLX-LM (slow but real LoRA on 7–8B), then run training on Kaggle with Unsloth. Never debug on quota'd compute.
 
-Watch for the bf16 gap: T4 and P100 are fp16-only, so recipes assuming bf16 need edits and may show loss instability. Note it in your write-up; it's a real production consideration, not just an inconvenience.
+**bf16 gap:** T4 and P100 are fp16-only. Recipes assuming bf16 need edits and may show loss instability. Document it — it's a real production consideration.
 
-### Unit 4.1 — Full FT vs PEFT
-LoRA · QLoRA · DoRA · PEFT survey · Raschka's LoRA-from-scratch posts · **AI Engineering Ch. 7** for the prior question: *should you fine-tune at all?* (Usually: no — try prompting and RAG first.)
+---
 
-### Unit 4.2 — Instruction tuning
-InstructGPT · FLAN · Self-Instruct · LIMA (*less is more* — quality beats quantity) · Alpaca/Dolly formats · **chat templates**, which is where most of your bugs will actually live.
+### Unit 4.1 — Should you fine-tune at all?
 
-### Unit 4.3 — Preference alignment
-InstructGPT (RLHF) · DPO · KTO · ORPO · SimPO · HF TRL docs · Nathan Lambert's RLHF Book.
+**▶ CORE**
+- **AI Engineering Ch 7** (1.5h). The answer is usually *no* — try prompting and RAG first. Learning when not to fine-tune is worth more than learning how.
 
-### Unit 4.4 — RL for LLMs
-PPO basics · GRPO (DeepSeek-R1 / DeepSeekMath) · RLVR (verifiable rewards) · reward models and LLM-as-judge rewards · reward hacking.
+**✅ Self-test**
+- Name three problems fine-tuning solves and three it doesn't.
+- When is RAG strictly better? When is a bigger model strictly better?
 
-**Tooling:** Unsloth (fastest single-GPU path, runs well on free Kaggle T4s), TRL, PEFT, Axolotl or LLaMA-Factory for config-driven runs, MLX-LM for local iteration.
+---
 
-### Deliverable
-`06-finetuning/` — a real fine-tune on a domain you care about. Full loop: dataset construction → LoRA SFT → DPO or GRPO pass → eval against base → merge → GGUF export → **run it locally on the Mac.** That last step closes the loop nicely: you trained it on a T4 and you're serving it on your laptop.
+### Unit 4.2 — PEFT
 
-**Document the failures.** The loss spike, the wrong chat template, the fp16 overflow, the model that learned verbosity instead of correctness. That write-up is worth more than the model.
+**▶ CORE**
+1. **LoRA paper** (1h)
+2. **Raschka's LoRA-from-scratch posts** (2h) — then implement it yourself on your Phase 1 model (~4h)
 
-> Hard truth to write on a sticky note now: most fine-tuning projects fail on **data**, not method. Budget 60% of this phase on the dataset — and that part costs zero GPU-hours.
+**📖 LOOKUP**
+- QLoRA (the NF4 and paged-optimizer sections) · PEFT library docs
 
-### 🚪 Exit gate
-**Ship a fine-tuned model that measurably beats its base model on an eval set you built yourself — and be able to explain why the improvement is real and not eval contamination or a judge artifact.**
+**⏭ SKIP initially**
+- DoRA, the full PEFT survey — come back only if LoRA underperforms
+
+**✅ Self-test**
+- Why does low-rank adaptation work? What assumption about weight updates is it making?
+- How do rank and alpha interact? What does scaling actually control?
+- Why does QLoRA's memory saving come mostly from the optimizer state, not the weights?
+
+---
+
+### Unit 4.3 — Instruction tuning
+
+**▶ CORE**
+1. **Chat template documentation** for your target model (1h). Seriously. This is where your bugs will live.
+2. **LIMA paper** (1h) — quality beats quantity
+3. **Build your dataset** — this is 60% of the phase
+
+**📖 LOOKUP**
+- FLAN · Self-Instruct · Alpaca and ShareGPT formats
+
+**✅ Self-test**
+- Write your target model's chat template from memory, special tokens included.
+- Why does masking the prompt tokens in the loss matter?
+- What goes wrong if train-time and inference-time templates differ by one newline?
+
+---
+
+### Unit 4.4 — Data ★ *(new — via CS329Z)*
+
+This unit didn't exist in the original syllabus and it's the one most likely to decide whether your fine-tune works.
+
+**▶ CORE**
+1. **CS329Z Lecture 11 — "Data for Agentic Systems"** (1.5h): traces, demonstrations, feedback, data flywheels, synthetic generation
+2. **CS329Z Lecture 12 — "Data Selection & Quality"** (1.5h): filtering, selection, tiny-but-targeted benchmarks, annotation practice
+
+**📖 LOOKUP**
+- Shankar, "Data Flywheels for LLM Applications" · "Who Validates the Validators?"
+
+> I told you 60% of fine-tuning effort goes into data, then gave you no resources for it. These two lectures are that missing 60%. Zero GPU-hours.
+
+**✅ Self-test**
+- How do you find the *most informative* 1,000 examples in a pool of 100,000?
+- What's a data flywheel and what's the minimum viable version for your project?
+- How do you tell whether a synthetic dataset is teaching the task or teaching the generator's quirks?
+
+---
+
+### Unit 4.5 — Preference alignment
+
+**▶ CORE**
+1. **DPO paper** (1.5h)
+2. **TRL docs** + run one DPO pass (3h)
+
+**📖 LOOKUP**
+- RLHF Book (Lambert) — specific chapters as needed · KTO, ORPO, SimPO · InstructGPT for the RLHF origin story
+
+**⏭ SKIP**
+- PPO implementation details. Understand why DPO replaced it and move on.
+
+**✅ Self-test**
+- Why does DPO skip the reward model, and what does that cost?
+- What is the KL term doing, and what happens as beta → 0?
+- Why do aligned models get more verbose? (You saw this in your Llama output.)
+
+---
+
+### Unit 4.6 — RL for reasoning *(optional)*
+
+**▶ CORE (if doing it)**
+- **GRPO section of DeepSeekMath / DeepSeek-R1** (1h)
+
+Skip this unit entirely if Phase 4 has exhausted you. It's genuinely optional and returns in Phase 5's optimization unit.
+
+---
+
+### Phase 4 Deliverable
+
+`06-finetuning/` — a real fine-tune on a domain you care about. Dataset construction → LoRA SFT → DPO pass → eval vs base → merge → GGUF export → **run it locally on the Mac.** Trained on a T4, served on your laptop.
+
+**Document the failures**: the loss spike, the wrong chat template, the fp16 overflow, the model that learned verbosity instead of correctness. That write-up is worth more than the model.
+
+### 🚪 Gate
+**A fine-tuned model that measurably beats its base on an eval set you built yourself — and you can explain why the gain is real and not contamination or a judge artifact.**
 
 ---
 
 # PHASE 5 — Systems on Top
 ### *You can build things people use*
-*Effort: 5–8 weeks · Syllabus themes: Reasoning, RAG, Agents, Tool Use, Agent Fine-Tuning, Evaluation*
-*Compute: almost entirely Mac and API work. Barely touches your quota.*
+*Effort: 5–8 weeks · almost entirely Mac and API work*
 
-The largest phase and the one most tutorials start with. You're arriving with foundations, which means you'll build these an order of magnitude better than the average practitioner.
+**Spine: Stanford CS329Z, Fall 2026.** Slides, videos, and both homeworks are public. The unit structure below follows its sequence, which is tested. Chip Huyen's book supplies depth where CS329Z moves fast.
 
-### Unit 5.1 — Reasoning
-Chain-of-Thought (Wei et al.) · Zero-shot CoT · Self-Consistency · Tree of Thoughts · Least-to-Most · DeepSeek-R1 (the RL-for-reasoning turning point) · o-series system cards · test-time compute scaling · **DSPy** (the real answer to "prompting as code").
+You arrive here with foundations almost nobody in this space has, which means you'll build these far better than the average practitioner.
 
-*Deliverable:* `07-reasoning/` — on a reasoning benchmark subset, compare direct → CoT → self-consistency (n=8) → DSPy-optimized. **Plot accuracy against token cost, always.** That framing is what makes it engineering rather than prompt collecting.
+---
+
+### Unit 5.1 — The landscape
+
+**▶ CORE**
+1. **CS329Z L1** — anatomy of an agent, workflows vs agents (1.5h)
+2. **Anthropic, "Building Effective Agents"** (1h) — read it twice
+
+**📖 LOOKUP**
+- Lilian Weng, "LLM Powered Autonomous Agents" · "AI Agents That Matter" (the sceptical corrective)
+
+**⏭ SKIP**
+- CS329Z L2, "LLMs for Builders" — it compresses Phases 1–3 into one lecture for people who skipped them. You didn't.
+
+---
 
 ### Unit 5.2 — RAG
-Original RAG paper · **AI Engineering Ch. 6** · *Hands-On LLMs* Ch. 8 · chunking strategies · Anthropic's Contextual Retrieval post · hybrid search (BM25 + dense) · ColBERT/ColPali late interaction · cross-encoder rerankers · RAGAS · retrieval metrics (recall@k, MRR, nDCG) vs generation metrics.
 
-Build bare-metal first — embedding model + FAISS/Qdrant, all of which run happily on the M4 — *then* look at LlamaIndex or Haystack, so you know what the framework hides.
+**▶ CORE**
+1. **CS329Z L3** (1.5h) — indexing, chunking, contextual retrieval, RAPTOR, HNSW, BM25→DPR→hybrid, reranking, ColBERT, agentic RAG, failure modes
+2. **AI Engineering Ch 6** (2h)
+3. **Build it bare-metal** — embedding model + FAISS, no framework (~8h)
 
-*Deliverable:* `08-rag/` — RAG over a corpus you know well enough to catch it lying. Write 50 hand-made Q&A pairs **before** building the pipeline. Then ablate: naive vs semantic chunking, dense-only vs hybrid, ± reranker, ± contextual retrieval.
+**📖 LOOKUP**
+- Original RAG paper · DPR · ColBERT · Anthropic's Contextual Retrieval post · RAGAS
 
-> The thing most people miss: RAG failures are usually *retrieval* failures, not generation failures. Instrument retrieval separately or you'll spend weeks tuning prompts to fix a chunking bug.
+**⏭ LATER**
+- LlamaIndex / Haystack — only after the bare-metal version works, so you can see what they hide
 
-### Unit 5.3 — Agents & tool use
-ReAct paper · **Anthropic's "Building Effective Agents"** (read it twice) · Toolformer · MCP spec at modelcontextprotocol.io · Self-RAG · CRAG · LangGraph · the honest literature on when multi-agent *hurts*.
+> RAG failures are usually *retrieval* failures, not generation failures. Instrument retrieval separately or you'll spend weeks tuning prompts to fix a chunking bug.
 
-*Deliverable:* `09-agents/` — write the agent loop from scratch first (~150 lines: LLM call → parse tool call → execute → append observation → repeat). Then rebuild with LangGraph and write up what the framework bought and what it cost. Then ship one MCP server that does something genuinely useful to you.
+**✅ Self-test**
+- What does hybrid search fix that dense-only doesn't?
+- Why does a reranker help even with good retrieval?
+- Compute recall@k for your own corpus. What's your ceiling, and is it retrieval or generation limiting you?
 
-### Unit 5.4 — Fine-tuning for tool use
-ToolLLM/ToolBench · xLAM · Gorilla · function-calling dataset formats · training on trajectories. Optional if Phase 4 exhausted you — come back to it.
+---
 
-### Unit 5.5 — Evaluation & observability (Track A goes formal)
-**AI Engineering Ch. 3–4** · lm-evaluation-harness · HELM · benchmark contamination · LLM-as-judge failure modes (position bias, verbosity bias, self-preference) · agent benchmarks (τ-bench, AgentBench, SWE-bench, WebArena) · Langfuse (open source, self-hostable — runs locally in Docker on the M4), Arize Phoenix, LangSmith · OpenTelemetry GenAI semantic conventions.
+### Unit 5.3 — Tool use & function calling
 
-*Deliverable:* `10-eval-harness/` — mature your Phase 3 harness into something reusable. Self-host Langfuse and trace your Unit 5.2 RAG app end to end.
+**▶ CORE**
+1. **CS329Z L4** (1.5h) — Toolformer, Gorilla, ToolLLM, REST→function calling→MCP, BFCL/ToolBench/τ-bench
+2. **MCP specification** + build one MCP server (~4h)
 
-### 🚪 Exit gate
-**A deployed system someone other than you has used, with a tracing dashboard and an eval suite that catches regressions before users do.**
+**📖 LOOKUP**
+- Toolformer · Gorilla papers
+
+---
+
+### Unit 5.4 — Agent loops & design patterns
+
+**▶ CORE**
+1. **Write the agent loop from scratch** — ~150 lines: LLM call → parse tool call → execute → append observation → repeat. Do this *before* the lecture.
+2. **CS329Z L6** (1.5h) — five workflow patterns, ReAct/Reflexion/CodeAct/ReWOO, context management: event logs, compaction, observation masking
+3. **ReAct paper** (1h)
+
+**📖 LOOKUP**
+- Reflexion · CodeAct · LangChain's context-engineering writing
+
+---
+
+### Unit 5.5 — Frameworks
+
+**▶ CORE**
+- **CS329Z L5** (1.5h) — live DSPy and LangGraph demos, plus the lecture's code repo. Then rebuild your Unit 5.4 loop in LangGraph and write up what the framework bought and what it cost.
+
+**📖 LOOKUP**
+- DSPy paper · LangGraph docs · "HarnessTax: How Much Does the Harness Matter?"
+
+---
+
+### Unit 5.6 — Memory ★ *(new — via CS329Z)*
+
+Another gap neither your original syllabus nor my earlier draft had. It's the difference between a chatbot and an agent that accumulates competence.
+
+**▶ CORE**
+- **CS329Z L7** (1.5h) — the four memory types (working, episodic, semantic, procedural) and four architecture patterns: skill libraries, tiered hierarchies (MemGPT), reflective consolidation, maintenance
+
+**📖 LOOKUP**
+- MemGPT · Cognitive Architectures for Language Agents · Generative Agents
+
+**✅ Self-test**
+- Which memory type does a vector store actually implement?
+- What's the forgetting problem, and why is it a *feature* requirement?
+- Why does over-personalization become a failure mode?
+
+---
+
+### Unit 5.7 — Multi-agent
+
+**▶ CORE**
+1. **CS329Z L8** (1.5h) — orchestrator/swarm/hybrid, handoffs, A2A, task ledgers
+2. **"Why Do Multi-Agent LLM Systems Fail?"** (1h) — read this *before* building anything multi-agent
+
+**⏭ SKIP**
+- Building a multi-agent system, unless your project genuinely needs one. The literature on when it hurts is more useful than the frameworks.
+
+---
+
+### Unit 5.8 — Reasoning & optimization
+
+**▶ CORE**
+1. **CS329Z L9** (1.5h) — context optimization (bootstrapped few-shot, MIPROv2, GEPA, TextGrad), weight optimization (SFT on rollouts, GRPO, on-policy distillation), and **when to optimize prompts vs weights**
+2. **Chain-of-Thought + Self-Consistency papers** (1h)
+3. **DSPy-optimize one pipeline** (~4h)
+
+**📖 LOOKUP**
+- GEPA · MIPROv2 · Tree of Thoughts · DeepSeek-R1 · o-series system cards
+
+**✅ Self-test**
+- Given a pipeline, decide: optimize the prompt or the weights? Justify with cost.
+- Why does self-consistency work, and what does it cost per answer?
+
+---
+
+### Unit 5.9 — Evaluation ★
+
+The strongest part of CS329Z, and where Track A goes formal.
+
+**▶ CORE**
+1. **CS329Z L13** (1.5h) — the **4-tuple framework**: request, environment, stopping criteria, scorer
+2. **CS329Z L15** (1.5h) — grader types, judge prompt design, known biases, pairwise vs pointwise, **pass@k vs pass^k**
+3. **AI Engineering Ch 3–4** (3h)
+4. **Self-host Langfuse** (Docker on the M4) and trace your RAG app end to end (~4h)
+
+**📖 LOOKUP**
+- "Demystifying Evals for AI Agents" (Anthropic) · MT-Bench / Chatbot Arena · lm-evaluation-harness · tinyBenchmarks · τ-bench, SWE-bench, WebArena · OpenTelemetry GenAI conventions
+
+**✅ Self-test**
+- Decompose one of your own tasks into the 4-tuple.
+- What's the difference between pass@k and pass^k, and which does a user care about?
+- Name three LLM-as-judge biases and a mitigation for each.
+- Does your eval suite catch a regression you deliberately introduce?
+
+---
+
+### Unit 5.10 — Coding agents *(optional)*
+
+**▶ CORE (if doing it)**
+- **CS329Z L18** (1.5h) — SWE-agent, Claude Code, OpenHands architectures; scaffolds as design decisions
+
+Worth it if you want to work on coding agents. Skip otherwise.
+
+---
+
+### Phase 5 Deliverables
+
+| | What |
+|---|---|
+| **A** | **CS329Z HW1** — `assignment1-harness` (public repo) |
+| **B** | **CS329Z HW2** — `assignment2-harness` (public repo) |
+| **C** | `08-rag/` — RAG over a corpus you know well enough to catch it lying. **Write 50 hand-made Q&A pairs before building.** Ablate: chunking, dense vs hybrid, ± reranker, ± contextual retrieval. |
+| **D** | `09-agents/` — from-scratch loop, then LangGraph rebuild, plus one MCP server you actually use |
+| **E** | `10-eval-harness/` — your Phase 3 harness matured, Langfuse tracing live |
+
+Doing both homeworks is better than inventing your own exercises — they're more rigorous than anything you'd assign yourself.
+
+### 🚪 Gate
+**A deployed system someone other than you has used, with tracing and an eval suite that catches regressions before users do.**
 
 ---
 
 # PHASE 6 — Specialization
 ### *Pick two. Skip the rest without guilt.*
-*Effort: 3–5 weeks per branch · Syllabus themes: Multimodal, Edge, Security, Frontiers*
+*3–5 weeks per branch*
 
-This is the branch point. Four directions, all legitimate. Depth in two beats a tour of four.
+**Given your hardware, Branch B is the natural first pick.** Branch C is the cheapest second — near-zero GPU, and CS329Z L17 does most of the teaching.
 
-**Given your hardware, Branch B is the natural pick** — a 16GB Apple Silicon laptop is the ideal development machine for on-device inference, and you'll have spent Phases 2–4 building exactly the intuitions it needs. Branch C is the cheapest second pick (almost no GPU required).
+---
 
-### Branch A — Multimodal *(needs the most GPU of the four)*
-CLIP · **LLaVA** (start here, simplest architecture to grasp) · Flamingo (cross-attention approach) · Qwen-VL / Qwen-Omni reports · Whisper (runs great locally via whisper.cpp) · vision encoders and projector layers · Unsloth VLM support.
+### Branch A — Multimodal *(most GPU-hungry)*
 
-*Deliverable:* `11-multimodal/` — fine-tune a small VLM on narrow document understanding: invoices, forms, handwritten notes, regional-language signage. **Multimodal + Indic-script documents is genuinely underserved** and makes a distinctive portfolio piece. Budget most of a week's quota.
+**▶ CORE:** CLIP (1h) → **LLaVA** (1h, simplest architecture to grasp) → fine-tune a small VLM
+**📖 LOOKUP:** Flamingo (cross-attention approach) · Qwen-VL / Qwen-Omni reports · Whisper via whisper.cpp
+**Deliverable:** `11-multimodal/` — narrow document understanding: invoices, forms, handwritten notes, **Indic-script signage**. Genuinely underserved niche.
 
-### Branch B — Edge *(your strongest branch — nearly all local)*
-**MIT 6.5940 is the home turf here** · Phi series · Gemma small variants · Qwen 0.5B/1.5B · MobileLLM · SmolLM · distillation · structured pruning · llama.cpp internals · GGUF · ExecuTorch · MLC-LLM · ONNX Runtime · Core ML and the Apple Neural Engine · NPU/mobile inference.
+---
 
-*Deliverable:* `12-edge/` — run a model on the most constrained device you can reach: Android via MLC-LLM or Termux, or a Raspberry Pi. Report tokens/sec, memory, thermal throttling, battery drain. Then add your Mac as a data point — the M4's 120 GB/s vs a phone's ~50 GB/s is the same roofline story one tier down. Very few people actually do this and it shows immediately.
+### Branch B — Edge *(your strongest — nearly all local)*
+
+**▶ CORE:** MIT 6.5940 (the pruning, distillation and on-device lectures) → llama.cpp internals → ship to a real device
+**📖 LOOKUP:** Phi · Gemma small · Qwen 0.5B/1.5B · MobileLLM · SmolLM · ExecuTorch · MLC-LLM · Core ML and the Apple Neural Engine
+**Deliverable:** `12-edge/` — run on the most constrained device you can reach (Android via MLC-LLM or Termux, or a Pi). Report tok/s, memory, **thermal throttling, battery**. Add your M4 as a data point — 120 GB/s vs a phone's ~50 GB/s is the same roofline story one tier down.
+
+---
 
 ### Branch C — Security & Privacy *(near-zero GPU)*
-**OWASP Top 10 for LLM Applications** (the canonical checklist) · Simon Willison's prompt-injection archive (the definitive ongoing record) · the *lethal trifecta*: private data + untrusted content + external communication · garak and PyRIT for red-teaming · membership inference · training-data extraction · Anthropic and OpenAI red-team publications.
 
-*Deliverable:* `13-security/` — red-team your own Phase 5 RAG app. Attempt indirect prompt injection via a poisoned document. Document what worked, implement mitigations, re-test. Honest security write-ups are rare and hiring managers notice them.
+**▶ CORE:**
+1. **CS329Z L17** (1.5h) — privacy risks of tool access, indirect prompt injection, red-teaming, sandboxing, permission models, output guardrails, human-in-the-loop
+2. **OWASP Top 10 for LLM Applications** (1h) — the canonical checklist
+3. **Red-team your own Phase 5 RAG app**
+
+**📖 LOOKUP:** Simon Willison's prompt-injection archive (the definitive ongoing record) · the *lethal trifecta* (private data + untrusted content + external comms) · garak, PyRIT · PrivacyLens
+**Deliverable:** `13-security/` — indirect injection via a poisoned document. What worked, mitigations, re-test. Honest security write-ups are rare and get noticed.
+
+---
 
 ### Branch D — Frontier architectures
-Mamba & Mamba-2 (Gu & Dao) · *The Annotated S4* · RWKV · Jamba (hybrid Transformer-Mamba) · linear and hybrid attention · Qwen-Next and recent hybrid releases · diffusion language models.
 
-*Deliverable:* pick **one** architecture, implement a minimal version, write the explainer you wish had existed when you started. Note: several Mamba reference implementations depend on CUDA-only selective-scan kernels, so plan to run on Kaggle; a slow pure-PyTorch version on the Mac is fine for understanding.
+**▶ CORE:** Mamba-2 (2h) → *The Annotated S4* → implement one minimal version
+**📖 LOOKUP:** RWKV · Jamba · linear/hybrid attention · diffusion LMs
+**Deliverable:** one architecture, minimal implementation, and the explainer you wish had existed. Note: Mamba reference implementations need CUDA-only selective-scan kernels — use Kaggle, or a slow pure-PyTorch version on the Mac for understanding.
 
-> This branch will age fastest. That's fine — the skill you're actually building is *reading a new technical report and correctly placing it*, not memorizing current SOTA.
+> Ages fastest of the four. That's fine — the skill is *placing a new technical report*, not memorizing SOTA.
 
-### 🚪 Exit gate
+### 🚪 Gate
 **Two branches with real, benchmarked, documented artifacts.** Not four half-finished ones.
 
 ---
 
 # PHASE 7 — Capstone & Signal
-### *You can show it*
-*Effort: 4–6 weeks*
+*4–6 weeks*
 
-Ship one system touching most of the stack:
+**The version that suits your hardware and tells a sharper story:** a domain-specific assistant that runs **entirely on a 16GB laptop** — 4-bit model via llama.cpp, local embeddings, hybrid RAG, agentic tool use over MCP, local Langfuse, real eval suite. Then publish the quality and latency comparison against a cloud-served version.
 
-> A domain-specific assistant — fine-tuned small model, quantized, served on vLLM, hybrid RAG, agentic tool use over MCP, a real eval suite, Langfuse tracing, and a documented cost/latency profile.
+"I built this to run entirely on-device and here's what it cost me" beats another cloud RAG demo, and it's the natural culmination of the constraint you've worked under from Phase 0.
 
-**A variant that suits your hardware better and is arguably more interesting:** make it *locally deployable*. Same system, but the whole thing runs on a 16GB laptop — 4-bit model via llama.cpp, local embeddings, local Langfuse. Then publish the cost/latency comparison against the cloud-served version. "I built this to run entirely on-device and here's what it cost me in quality" is a sharper story than another cloud RAG demo, and it's the natural culmination of the constraint you've been working under all along.
+Then **present it**: a 20-minute recorded walkthrough, or a meetup talk. Chennai has active Python and ML groups; PyCon India takes first-time speakers.
 
-Then **present it**. Record a 20-minute walkthrough for YouTube, or give the talk at a meetup — Chennai has active Python and ML groups, and PyCon India takes first-time speakers. Explaining it live exposes every remaining gap, which is exactly the point.
+### 🚪 Gate
+Someone in the field watches it, asks a hard follow-up — and you enjoy answering.
 
-### 🚪 Exit gate
-Someone in the field watches your walkthrough and asks you a hard follow-up question — and you enjoy answering it.
+---
+
+## Continuous tracks
+
+**Track A — Evaluation.** Starts Phase 3, formal in Phase 5 Unit 5.9. From Phase 3 onward, every deliverable answers: *did it get better, and how do I know?* Evals are the moat — anyone can call an API; the person who knows whether the output improved is the engineer.
+
+**Track B — Papers.** ~2/week, any phase. Three-pass method: skim structure → read figures and results → read methods only if implementing. **CS329Z's required readings substitute for the Applications cluster below** — don't double up.
+
+| Cluster | Papers | Phase |
+|---|---|---|
+| Foundations | Attention Is All You Need · GPT-2 · GPT-3 · Chinchilla · LLaMA 3 · Switch Transformer · Mixtral · DeepSeek-V3 | 1 |
+| Systems | FlashAttention 2 · PagedAttention · GQA · Megatron-LM · ZeRO · Speculative Decoding | 2–3 |
+| Compression | LLM.int8() · GPTQ · AWQ · QLoRA · SmoothQuant | 3 |
+| Training | LoRA · InstructGPT · DPO · DeepSeek-R1 · LIMA | 4 |
+| Applications | RAG · ReAct · CoT · Self-Consistency · Toolformer · CLIP · LLaVA | 5 *(← CS329Z covers these)* |
+| Frontier | Mamba-2 · Jamba | 6 |
+
+**Track C — Writing.** One public write-up per phase. Blog, dev.to, or long-form README.
 
 ---
 
@@ -429,103 +742,51 @@ Someone in the field watches your walkthrough and asks you a hard follow-up ques
 
 | Phase | Kaggle free tier | Rent |
 |---|---|---|
-| 0 Ground floor | Setup only | — |
-| 1 Foundations | Fully sufficient — GPT-2 124M trains on one T4 | — |
-| 2 Hardware | ~90%: CUDA, Triton, 2× T4 multi-GPU, roofline | One session for Nsight profiling |
-| 3 Inference | Mostly Mac; T4/P100 for the hardware matrix | One session for FlashAttention 2 + a representative serving benchmark |
-| 4 Adaptation | Fully sufficient — QLoRA on 8B fits one T4 | Optional, for speed |
-| 5 Systems | Barely needed; Mac and APIs | — |
-| 6 Branch A (multimodal) | Tight but workable | Likely one session |
-| 6 Branch B (edge) | Mac is the ideal dev box | — |
-| 6 Branch C (security) | Near-zero GPU | — |
-| 6 Branch D (frontier) | Needed for CUDA-only kernels | — |
-| 7 Capstone | Depends on design | — |
+| 1 Foundations | Fully sufficient | — |
+| 2 Hardware | ~90% — CUDA, Triton, 2× T4 multi-GPU | One session: Nsight profiling |
+| 3 Inference | Mostly Mac; T4/P100 for the matrix | One session: FlashAttention 2 + representative serving benchmark |
+| 4 Adaptation | Fully sufficient — QLoRA on 8B fits one T4 | Optional |
+| 5 Systems | Barely needed | — |
+| 6 A / B / C / D | Tight / none / none / needed | A likely one session |
 
-**Total rented: roughly two 6-hour sessions, ≈₹800 across the whole plan.** The hardware was never the constraint.
+**Total rented: ~two 6-hour sessions, ≈₹800.** The hardware was never the constraint.
 
 ---
 
 ## The minimum viable path
 
-If life compresses and you have to cut: **Phases 1 → 2 → 3 → 4**, plus one branch from Phase 6, is a complete and defensible skill set. Phase 5 content is the most widely taught and the easiest to pick up on the job. Phases 2 and 3 are the opposite — nobody teaches them and almost nobody has them.
+If life compresses: **Phases 1 → 2 → 3 → 4**, plus one Phase 6 branch, is complete and defensible. Phase 5 is the most widely taught material and the easiest to absorb on the job — and CS329Z will still be there.
 
-If you only ever finish Phase 3, you are already more useful than most people with "LLM" on their résumé.
+Phases 2 and 3 are the opposite: nobody teaches them and almost nobody has them.
+
+**If you only ever finish Phase 3, you are already more useful than most people with "LLM" on their résumé.**
 
 ---
 
-## GitHub structure
-
-One monorepo, plus separate repos for the two or three standouts.
+## Repo conventions
 
 ```
 llm-engineering-journey/
-├── README.md              ← front door: gate table, links, hardware note
-├── LEARNINGS.md           ← running list of one-line insights
-├── HARDWARE.md            ← your setup, wired-memory tweak, Kaggle workflow, quota log
-├── phase-0-setup/
-├── phase-1-foundations/
-│   ├── 01-transformer-from-scratch/
-│   └── 02-architecture-atlas/
-├── phase-2-hardware/
-│   ├── 03-gpu-fundamentals/
-│   └── roofline-across-three-chips/
-├── phase-3-inference/
-├── phase-4-adaptation/
-├── phase-5-systems/
-├── phase-6-<your-branches>/
-├── notes/                 ← one .md per paper
-├── benchmarks/            ← every measurement, reused across phases
-└── capstone/
+├── README.md         ← gate table, hardware note, project links
+├── LEARNINGS.md      ← one line per insight, append-only
+├── HARDWARE.md       ← setup, wired-memory tweak, Kaggle workflow, quota log
+├── phase-N-.../
+├── notes/            ← one .md per paper
+└── benchmarks/       ← every measurement, reused across phases
 ```
 
-**Root README should show a gate table, not a calendar:**
+**Gate table, not a calendar** — it advertises capabilities rather than activity.
 
-| Phase | Gate | Status | Cleared |
-|---|---|---|---|
-| 0 | Kaggle GPU + local 8B in 5 min | ✅ | 2026-08-02 |
-| 1 | Transformer from memory | 🔄 In progress | — |
-| 2 | Predict memory- vs compute-bound | ⬜ | — |
-| 3 | Serve a model that "doesn't fit" | ⬜ | — |
+**Per-project README** — the two sections that carry disproportionate weight:
+- **"What I got wrong first"** — everyone shows the working version; almost nobody shows the debugging, and that's what reads as real experience.
+- **Hardware on every number** — *"18 tok/s (M4, Q4_K_M, 120 GB/s) vs 41 tok/s (P100, same quant)"* is a result. *"18 tok/s"* is noise.
 
-That table is more compelling than a commit graph, because it advertises capabilities rather than activity.
-
-**Per-project README skeleton:**
-
-```markdown
-# <Title>
-**Phase:** 3 · **Status:** Done · **Time:** ~9 hrs
-**Hardware:** M4 16GB / Kaggle T4 / rented L4
-
-## What I built
-## Why it matters (the engineering problem)
-## Results
-<table or chart — numbers, hardware, cost, always>
-## What surprised me
-## What I got wrong first
-## References
-```
-
-Two sections carry disproportionate weight:
-
-**"What I got wrong first"** — everyone's repo shows the working version. Almost nobody shows the debugging, and that's the part that reads as real experience.
-
-**Hardware on every benchmark** — since you're deliberately working across an M4, a T4, a P100, and occasionally a rented GPU, labelling the chip on every number isn't bookkeeping, it's the substance. *"18 tok/s (M4, Q4_K_M, 120 GB/s) vs 41 tok/s (P100, same quant)"* is a result. *"18 tok/s"* alone is noise.
-
-**Habits:**
-- Commit small and often, not one big dump per phase.
-- Push negative results. "LoRA rank 64 gave no gain over rank 16 here" is a finding.
-- Charts over paragraphs for results. Matplotlib is fine.
-- Pin dependencies, and note MPS vs CUDA divergences where they bit you — that's useful to others and rarely documented.
-- Log your weekly Kaggle quota spend in `HARDWARE.md`. It'll teach you where your time actually goes.
-
-**High leverage, optional:** publish one fine-tuned model + dataset to HF Hub with a real model card · turn `notes/` into an MkDocs Material site (one afternoon) · land one small PR on vLLM, TRL, Unsloth, MLX, or llama.cpp during Phase 5+, even docs — MLX and llama.cpp are especially approachable from a Mac, and it changes how you read codebases.
+**Habits:** commit small and often · push negative results ("rank 64 gave no gain over rank 16" is a finding) · charts over paragraphs · note MPS vs CUDA divergences where they bit you · log weekly Kaggle spend.
 
 ---
 
-## Two last warnings
+## Two warnings
 
-**Don't chase releases.** New models drop weekly and it will feel like falling behind. It isn't. The fundamentals in Phases 1–4 have been stable for three years; model names are noise layered on top.
+**Don't chase releases.** New models drop weekly and it will feel like falling behind. It isn't. Phases 1–4 have been stable for three years; model names are noise on top.
 
-**Depth beats coverage — and phases make this easy to get wrong in the other direction.** Without week boundaries, the failure mode flips from rushing to drifting. Set yourself a soft ceiling: if a phase passes eight weeks, clear the gate with whatever you have and move. Momentum is a real resource.
-
-Start Phase 0 today, not Monday.
+**Phases invite drifting the way calendars invite rushing.** Soft ceiling: if a phase passes eight weeks, clear the gate with whatever you have and move. Momentum is a real resource.
