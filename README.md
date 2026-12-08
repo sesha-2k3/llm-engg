@@ -11,7 +11,7 @@ Details and quota log in [HARDWARE.md](HARDWARE.md). Running insights in [LEARNI
 | Phase | Exit gate | Status | Cleared |
 |---|---|---|---|
 | 0 · Setting Up | Kaggle GPU + and local 8B model with tok/s | C | Y |
-| 1 · Foundations | Transformer forward pass from memory, shapes included | N | — |
+| 1 · Foundations | Transformer forward pass from memory, shapes included | N | Y |
 | 2 · Hardware Layer | Predict memory- vs compute-bound, then be right — twice | N | — |
 | 3 · Inference | Serve a model that "doesn't fit"; defend the tradeoff chart | N | — |
 | 4 · Adaptation | Fine-tune that beats base on my own eval set | N | — |
