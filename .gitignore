@@ -39,3 +39,9 @@ local/
 
 # ide
 .vscode/
+
+# misc
+*.model
+*.vocab
+encoder.json
+vocab.bpe
